@@ -65,6 +65,27 @@ class ClinicalReportStatus(str, enum.Enum):
     REJECTED = "REJECTED"
 
 
+# V2-1: 설명문 생성 시도 1건에 대한 검증 판정. ClinicalReportStatus와는
+# 별개의 축이다 - 보고서 상태(DRAFT/APPROVED/REJECTED)는 의사의 검토
+# 결과이고, 이 값은 provider 결과가 자동 검증을 어떻게 통과했는지다.
+# DB에는 native Enum이 아니라 String + CHECK로 저장한다
+# (app/models/narrative_generation_attempt.py 참고).
+class NarrativeVerdict(str, enum.Enum):
+    PASS = "PASS"
+    BLOCK = "BLOCK"
+    QUARANTINE = "QUARANTINE"
+
+
+# V2-4: QUARANTINE attempt에 대한 의사의 검토 결정. ClinicalReportStatus와
+# 무관하다 - ACCEPTED는 "AI 제안을 참고 대상으로 채택한다"는 의사 표시일
+# 뿐이고 보고서 내용/상태를 바꾸지 않는다. ACCEPTED/REJECTED는 최종 상태.
+class NarrativeReviewStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    ACCEPTED = "ACCEPTED"
+    REJECTED = "REJECTED"
+    ON_HOLD = "ON_HOLD"
+
+
 # Task F4-A: KR Core IG v1.0.2(STU1)가 공식 Profile로 확인한 7종만 허용한다
 # (docs/standards/kr-cdi-kr-core-mapping.md 참고). BMI는 그 7종에 없는
 # 계산값이라 별도 VitalType으로 추가하지 않는다 — Backend 공통 서비스가

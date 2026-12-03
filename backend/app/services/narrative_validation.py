@@ -81,7 +81,17 @@ def _contains_evidence_tag_leak(narrative: str) -> bool:
 @dataclass(frozen=True)
 class NarrativeValidationResult:
     ok: bool
-    reason: str | None  # ok=True면 항상 None
+    reason: str | None  # ok=True면 항상 None. 실패면 reasons[0]과 같다.
+    # V2-1: 첫 실패에서 멈추지 않고 모은 전체 사유(검사 순서). ok=True면 ().
+    # PASS/BLOCK/QUARANTINE 판정은 이 값으로
+    # app/services/narrative_verdict.py가 한다.
+    reasons: tuple[str, ...] = ()
+
+
+def _result_from_reasons(reasons: list[str]) -> NarrativeValidationResult:
+    if not reasons:
+        return NarrativeValidationResult(True, None, ())
+    return NarrativeValidationResult(False, reasons[0], tuple(reasons))
 
 
 def _to_decimal(value: float) -> Decimal | None:
@@ -165,37 +175,43 @@ def _validate_mock_result(
     # cited_record_ids가 항상 snapshot.source_record_ids와 완전히 같고
     # mentioned_measurements를 아예 채우지 않는 것이 정상 동작이라,
     # "근거가 모두 비어 있으면 거부" 규칙을 적용하면 안 된다.
+    # 빈 설명문은 더 검사할 대상이 없으므로 V1처럼 단일 사유로 끝낸다.
     if not result.narrative.strip():
-        return NarrativeValidationResult(False, "empty_narrative")
+        return _result_from_reasons(["empty_narrative"])
+    reasons: list[str] = []
     if not _cited_ids_are_subset(result, snapshot):
-        return NarrativeValidationResult(False, "cited_id_not_in_snapshot")
-    return NarrativeValidationResult(True, None)
+        reasons.append("cited_id_not_in_snapshot")
+    return _result_from_reasons(reasons)
 
 
 def _validate_llm_result(
     result: NarrativeProviderResult, snapshot: EmrSnapshot
 ) -> NarrativeValidationResult:
+    # 검사 순서는 V1과 같다 - reason(첫 사유)이 V1의 단일 반환값과
+    # 항상 일치하도록, 순서를 바꾸지 말고 사유만 계속 모은다.
     if not result.narrative.strip():
-        return NarrativeValidationResult(False, "empty_narrative")
+        return _result_from_reasons(["empty_narrative"])
+    reasons: list[str] = []
     if len(result.narrative) > MAX_NARRATIVE_LENGTH:
-        return NarrativeValidationResult(False, "narrative_too_long")
+        reasons.append("narrative_too_long")
     if (
         not result.cited_record_ids
         and not result.mentioned_measurements
         and not result.mentioned_vital_signs
     ):
-        return NarrativeValidationResult(False, "no_evidence_provided")
+        reasons.append("no_evidence_provided")
     if not _cited_ids_are_subset(result, snapshot):
-        return NarrativeValidationResult(False, "cited_id_not_in_snapshot")
-    if any(not _measurement_exists_in_snapshot(m, snapshot) for m in result.mentioned_measurements):
-        return NarrativeValidationResult(False, "measurement_not_in_snapshot")
+        reasons.append("cited_id_not_in_snapshot")
+    # LabResult와 VitalSign 불일치는 V1에서도 같은 사유 코드였다 - 한 번만 남긴다.
     if any(
+        not _measurement_exists_in_snapshot(m, snapshot) for m in result.mentioned_measurements
+    ) or any(
         not _vital_sign_mentioned_exists_in_snapshot(v, snapshot)
         for v in result.mentioned_vital_signs
     ):
-        return NarrativeValidationResult(False, "measurement_not_in_snapshot")
+        reasons.append("measurement_not_in_snapshot")
     if _contains_banned_phrase(result.narrative):
-        return NarrativeValidationResult(False, "banned_phrase_detected")
+        reasons.append("banned_phrase_detected")
     if _contains_evidence_tag_leak(result.narrative):
-        return NarrativeValidationResult(False, "evidence_tag_leaked_into_narrative")
-    return NarrativeValidationResult(True, None)
+        reasons.append("evidence_tag_leaked_into_narrative")
+    return _result_from_reasons(reasons)

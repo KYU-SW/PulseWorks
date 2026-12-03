@@ -33,6 +33,13 @@ class Settings(BaseSettings):
     llm_vendor: str = ""
     llm_base_url: str = ""
 
+    # V2-1: PASS/BLOCK/QUARANTINE 판정 기반. 기본값 false는 V1과 완전히
+    # 같은 동작이다 - QUARANTINE 사유도 BLOCK으로 처리하고, 생성 시도
+    # 기록(NarrativeGenerationAttempt)과 NARRATIVE_BLOCKED/
+    # NARRATIVE_QUARANTINED 감사 로그를 쓰지 않는다. true여도 응답과
+    # report.content는 V1과 같다(격리 원문은 content에 들어가지 않는다).
+    narrative_quarantine_enabled: bool = False
+
     # HL7-3/HL7-3A: CDA export system-level config. CDA_ENABLED=false가
     # 기본값이라 이 10개 필드가 전부 비어 있어도 기존 Backend 기동에
     # 영향이 없다(narrative_provider와 같은 이유 - 한 기능의 설정

@@ -10,6 +10,8 @@ import DoctorReportsPage from "./pages/DoctorReportsPage";
 import PatientReportsPage from "./pages/PatientReportsPage";
 import PatientReportDetailPage from "./pages/PatientReportDetailPage";
 import UnsupportedRolePage from "./pages/UnsupportedRolePage";
+import ReviewQueuePage from "./pages/ReviewQueuePage";
+import ReviewQueueDetailPage from "./pages/ReviewQueueDetailPage";
 
 export default function App() {
   return (
@@ -46,6 +48,22 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={["DOCTOR"]}>
                 <ClinicalReportPreviewPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/doctor/review-queue"
+            element={
+              <ProtectedRoute allowedRoles={["DOCTOR"]}>
+                <ReviewQueuePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/doctor/review-queue/:attemptId"
+            element={
+              <ProtectedRoute allowedRoles={["DOCTOR"]}>
+                <ReviewQueueDetailPage />
               </ProtectedRoute>
             }
           />

@@ -1,8 +1,11 @@
+import hashlib
 from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import require_roles
 from app.models import (
@@ -12,6 +15,8 @@ from app.models import (
     ClinicalReportStatus,
     ClinicalReportType,
     Encounter,
+    NarrativeGenerationAttempt,
+    NarrativeVerdict,
     Patient,
     PatientAssignment,
     Role,
@@ -28,9 +33,11 @@ from app.schemas.clinical_report import (
 )
 from app.services.audit import write_audit_log
 from app.services.authorization import can_access_patient
-from app.services.narrative_providers.base import NarrativeProviderError
+from app.services.narrative_providers.base import NarrativeProviderError, NarrativeProviderResult
 from app.services.narrative_providers.factory import get_narrative_provider
 from app.services.narrative_validation import validate_narrative_provider_result
+from app.services.evidence_grade import evidence_claims_from_result
+from app.services.narrative_verdict import classify_verdict
 from app.services.report_data import ReportScopeError, collect_report_data
 
 # 서로 다른 URL prefix(/patients/... vs /reports/...)를 하나의
@@ -301,6 +308,89 @@ def _find_reusable_ai_summary(
     return None
 
 
+def _new_generation_attempt(
+    report: ClinicalReport,
+    user: User,
+    provider_result: NarrativeProviderResult,
+    verdict: NarrativeVerdict,
+    reasons: tuple[str, ...],
+    now: datetime,
+) -> NarrativeGenerationAttempt:
+    """V2-1: 생성 시도 1건. 후보 원문은 QUARANTINE일 때만 남긴다 -
+    report.content에는 어떤 경우에도 넣지 않는다."""
+    return NarrativeGenerationAttempt(
+        report_id=report.id,
+        patient_id=report.patient_id,
+        requested_by_user_id=user.id,
+        provider=provider_result.provider,
+        provider_model=provider_result.model,
+        provider_version=provider_result.version,
+        verdict=verdict.value,
+        reason_codes=list(reasons),
+        narrative_sha256=hashlib.sha256(provider_result.narrative.encode("utf-8")).hexdigest(),
+        candidate_text=provider_result.narrative if verdict is NarrativeVerdict.QUARANTINE else None,
+        evidence_claims=evidence_claims_from_result(provider_result),
+        created_at=now,
+    )
+
+
+def _lock_report_for_write(db: Session, report_id: int) -> ClinicalReport:
+    """V2-2: 쓰기 직전에 report 행을 SELECT ... FOR UPDATE로 다시 읽는다.
+    provider 호출(LLM은 수십 초)은 잠금 없이 하고, 그 사이 다른 요청이
+    commit한 최신 상태(populate_existing)를 기준으로 이 트랜잭션의 쓰기를
+    결정한다. 잠금은 이 트랜잭션의 commit/rollback까지 유지된다.
+    (SQLite dialect는 FOR UPDATE를 렌더링하지 않는다 - PostgreSQL에서만
+    실제 잠금이 걸린다.)"""
+    statement = _report_for_update_statement(report_id).execution_options(populate_existing=True)
+    return db.execute(statement).scalar_one()
+
+
+def _report_for_update_statement(report_id: int):
+    return select(ClinicalReport).where(ClinicalReport.id == report_id).with_for_update()
+
+
+_REJECTED_VERDICT_AUDIT_ACTIONS = {
+    NarrativeVerdict.BLOCK: "NARRATIVE_BLOCKED",
+    NarrativeVerdict.QUARANTINE: "NARRATIVE_QUARANTINED",
+}
+
+
+def _record_rejected_generation_attempt(
+    db: Session,
+    report: ClinicalReport,
+    user: User,
+    provider_result: NarrativeProviderResult,
+    verdict: NarrativeVerdict,
+    reasons: tuple[str, ...],
+) -> None:
+    """V2-1(flag=true 전용): BLOCK/QUARANTINE 시도와 감사 로그를 한
+    트랜잭션으로 남긴다. report/AiSummary는 건드리지 않는다. 감사 로그
+    reason에는 사유 코드만 넣고 원문은 절대 넣지 않는다 - AuditLog는
+    append-only라 한번 들어간 원문(PHI)을 지울 수 없다."""
+    now = datetime.now(timezone.utc)
+    try:
+        # V2-2: 트랜잭션 경계 - report 행을 잠근 뒤 attempt + 감사 로그를
+        # 같은 commit으로 남긴다. report 자체는 어떤 필드도 바꾸지 않는다
+        # (provider 호출 중 다른 요청이 승인했더라도 그 결과를 그대로 둔다).
+        report = _lock_report_for_write(db, report.id)
+        attempt = _new_generation_attempt(report, user, provider_result, verdict, reasons, now)
+        db.add(attempt)
+        db.flush()
+        write_audit_log(
+            db,
+            actor_user_id=user.id,
+            action=_REJECTED_VERDICT_AUDIT_ACTIONS[verdict],
+            resource_type="NarrativeGenerationAttempt",
+            resource_id=str(attempt.id),
+            reason=",".join(reasons),
+            patient_id=report.patient_id,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="설명문 생성 중 오류가 발생했습니다.")
+
+
 @reports_router.post("/{report_id}/generate-narrative", response_model=ClinicalReportOut)
 def generate_report_narrative(
     report_id: int,
@@ -351,10 +441,36 @@ def generate_report_narrative(
         raise HTTPException(status_code=503, detail=_NARRATIVE_PROVIDER_UNAVAILABLE_MESSAGE)
 
     validation = validate_narrative_provider_result(provider_result, content.emr_snapshot)
-    if not validation.ok:
-        # 검증 사유(reason)도 응답에 노출하지 않는다. 마찬가지로 DB에는
-        # 아직 아무것도 쓰지 않았다.
+    # V2-1: 사유를 PASS/BLOCK/QUARANTINE으로 분류한다. flag=false(기본값)면
+    # QUARANTINE 사유도 BLOCK이고 아무것도 기록하지 않는다 - V1과 동일.
+    quarantine_enabled = get_settings().narrative_quarantine_enabled
+    verdict = classify_verdict(validation.reasons, quarantine_enabled=quarantine_enabled)
+    if not validation.ok or verdict is not NarrativeVerdict.PASS:
+        if quarantine_enabled:
+            _record_rejected_generation_attempt(
+                db, report, user, provider_result, verdict, validation.reasons
+            )
+        # 검증 사유(reason)도 응답에 노출하지 않는다. QUARANTINE도 V2-1에서는
+        # 응답이 BLOCK과 같다 - 격리 원문은 report.content에 들어가지 않는다.
         raise HTTPException(status_code=502, detail=_NARRATIVE_VALIDATION_FAILED_MESSAGE)
+
+    if quarantine_enabled:
+        # V2-2: provider 호출 중에 다른 요청이 이 report를 승인/반려했거나
+        # narrative를 먼저 채웠을 수 있다. 행을 잠그고 최신 상태로 다시
+        # 확인한다 - 검토 완료된 보고서의 content를 절대 덮어쓰지 않고,
+        # 이미 채워진 narrative도 덮어쓰지 않는다(위의 멱등 분기와 같은 결과).
+        # flag=false 경로는 V1 그대로 둔다.
+        report = _lock_report_for_write(db, report.id)
+        if report.status != ClinicalReportStatus.DRAFT:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="검토가 이미 완료된 보고서의 설명문은 새로 생성할 수 없습니다.",
+            )
+        content = ReportContentSnapshot.model_validate(report.content)
+        if content.narrative is not None:
+            db.rollback()
+            return _to_clinical_report_out(report)
 
     # Task D1: provider_result.provider 값(이미 존재하는 계약)을 그대로
     # 재사용한다 - vendor 이름을 직접 비교하지 않으므로 향후 다른 LLM
@@ -402,6 +518,15 @@ def generate_report_narrative(
         report.content = new_content.model_dump(mode="json")
         report.last_modified_by_user_id = user.id
         report.last_modified_at = now
+
+        if quarantine_enabled:
+            # V2-1: PASS 시도도 기록한다(원문은 이미 content에 있으므로
+            # candidate_text 없이 해시만). 감사 로그는 V1 그대로다.
+            db.add(
+                _new_generation_attempt(
+                    report, user, provider_result, NarrativeVerdict.PASS, (), now
+                )
+            )
 
         write_audit_log(
             db,

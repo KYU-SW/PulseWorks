@@ -9,6 +9,8 @@ from app.models.enums import (
     ClinicalReportType,
     ClinicalReportScopeType,
     ClinicalReportStatus,
+    NarrativeVerdict,
+    NarrativeReviewStatus,
     VitalType,
 )
 from app.models.user import User
@@ -20,6 +22,7 @@ from app.models.safety_alert import SafetyAlert
 from app.models.audit_log import AuditLog
 from app.models.clinical_report import ClinicalReport
 from app.models.vital_sign import VitalSign
+from app.models.narrative_generation_attempt import NarrativeGenerationAttempt
 
 __all__ = [
     "Department", "EncounterType", "Role", "SourceType", "AiSummaryStatus",
@@ -28,4 +31,5 @@ __all__ = [
     "Patient", "PatientAssignment", "Encounter", "Diagnosis", "Order",
     "LabResult", "Prescription", "ClinicalNote", "Allergy", "AiSummary",
     "SafetyAlert", "AuditLog", "ClinicalReport", "VitalSign",
+    "NarrativeVerdict", "NarrativeReviewStatus", "NarrativeGenerationAttempt",
 ]

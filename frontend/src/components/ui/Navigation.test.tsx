@@ -33,6 +33,20 @@ describe("Navigation", () => {
     );
   });
 
+  it("shows the AI review queue link for a DOCTOR", () => {
+    renderNav("DOCTOR");
+    expect(screen.getByRole("link", { name: "AI 검토함" })).toHaveAttribute(
+      "href",
+      "/doctor/review-queue"
+    );
+  });
+
+  it("never shows the AI review queue link to a PATIENT", () => {
+    renderNav("PATIENT");
+    expect(screen.queryByRole("link", { name: "AI 검토함" })).not.toBeInTheDocument();
+    expect(screen.queryByText("AI 검토함")).not.toBeInTheDocument();
+  });
+
   it("does not show PATIENT links for a DOCTOR", () => {
     renderNav("DOCTOR");
     expect(screen.queryByRole("link", { name: "포털" })).not.toBeInTheDocument();

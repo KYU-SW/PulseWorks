@@ -13,6 +13,7 @@ from app.routers import (
     patient_reports,
     patients,
     prescriptions,
+    review_queue,
 )
 from app.services.cda.errors import validate_cda_settings
 
@@ -53,6 +54,7 @@ app.include_router(lab_trends.router)
 app.include_router(clinical_reports.patient_reports_router)
 app.include_router(clinical_reports.reports_router)
 app.include_router(patient_reports.router)
+app.include_router(review_queue.router)
 
 
 @app.get("/health")
