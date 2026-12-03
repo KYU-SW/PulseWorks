@@ -4,6 +4,80 @@
 
 의료IT학과 학부 2학기 융합설계 기본(01분반)과목 프로토타입.
 
+> **V2 Preview 안내:** AI 설명문 격리·검토 기능(AI Narrative Review Queue)은
+> `feature/v2-quarantine-foundation` 브랜치에만 있는 Preview 기능이다. 문서 끝의
+> [AI Narrative Review Queue (V2 Preview)](#ai-narrative-review-queue-v2-preview)
+> 섹션을 참고한다. 아래 §1~§26은 V1(main) 기준이다.
+
+## 현재 상태 요약 (V1 / V2)
+
+| 구분 | V1 Stable | V2 Preview |
+|---|---|---|
+| 브랜치 | `main` | `feature/v2-quarantine-foundation` |
+| 기준 commit | `f5d3f98` | `5e8ba1d` (V2 구현) |
+| Backend 테스트 | 753 passed / 0 failed (PostgreSQL 실행) | 919 passed / 0 failed |
+| Frontend 테스트 | 491 passed / 0 failed | 535 passed / 0 failed |
+| Frontend build | PASS | PASS |
+| PostgreSQL migration | head `da3029010989` | head `e81f3b6c0d25`, `alembic check` 변경 없음 |
+| 상태 | 안정판 | **PREVIEW_READY** · main 미반영 · `NARRATIVE_QUARANTINE_ENABLED` 기본 false |
+
+- 위 수치는 2026-12-03 로컬 측정값이다(PostgreSQL 16 컨테이너 실행 상태, Windows).
+- 자동검증 workflow(`.github/workflows/ci.yml`)를 V2 브랜치에 추가했다. 원격 실행
+  결과는 GitHub Actions 탭에서 확인한다 - 이 README에는 CI 결과를 미리 적지 않는다.
+- 관련 문서: [빠른 재현](#빠른-재현-평가자용) · [팀 구성과 역할](#팀-구성과-역할) ·
+  [검증 범위](#검증-범위-확인된-것과-확인되지-않은-것) ·
+  [평가 대응](docs/portfolio-evaluation-response-2026-12-03.md)
+
+## 빠른 재현 (평가자용)
+
+Windows PowerShell, 저장소 루트 기준 최소 명령이다. 자세한 설명은 §16~§18을 따른다.
+
+```powershell
+# 0) Docker Desktop 실행, V2를 볼 때는 브랜치 전환
+git checkout feature/v2-quarantine-foundation
+
+# 1) PostgreSQL
+docker compose up -d db
+
+# 2) Backend (최초 1회 준비 후 실행) - .env의 DATABASE_URL 호스트는 localhost로 바꾼다(§17)
+cd backend
+Copy-Item .env.example .env
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m alembic upgrade head
+.\.venv\Scripts\python -m scripts.seed_synthetic_data
+.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# 3) Frontend (새 터미널)
+cd frontend
+Copy-Item .env.example .env
+npm ci
+npm run dev
+
+# 4) 전체 테스트
+cd backend;  .\.venv\Scripts\python -m pytest
+cd frontend; npx vitest run; npm run build
+```
+
+기본 Narrative Provider는 결정적 `mock`이라 Ollama 없이 재현된다. CI도 Mock을
+사용하며 Ollama/`qwen3:8b`는 실행하지 않는다.
+
+## 팀 구성과 역할
+
+형상관리계획서(`PulseWorks_형상 관리 계획서_v_1.0.0`)의 산출물 담당표와 Git 커밋
+이력으로 **확인되는 사실만** 적는다. 확인할 수 없는 역할은 "팀 확인 필요"로 둔다.
+
+| 구성원 | 형상관리계획서상 산출물 담당 | Git 커밋 이력 | 그 밖의 역할 |
+|---|---|---|---|
+| 이상규 | 로고 선정서, 회의록 및 문서 양식, 형상관리계획서, 품질관리계획서, 요구사항심사서, 통합시험계획서·결과서 | 이 저장소에 본인 명의 커밋 없음 | 팀 확인 필요 |
+| 김재온 | 프로젝트 팀 개요서, 프로젝트 제안서, 산출물관리계획서, 위험관리계획서, 요구사항분석서, 단위시험계획서·결과서, 산출물 통합본 | 이 저장소에 본인 명의 커밋 없음 | 팀 확인 필요 |
+| 성정모 | 개발계획서, 기본설계서, 상세설계서, 소스코드, 사용자 매뉴얼, 개발완료보고서 | 저장소 커밋 대부분(작성자 `성정모` / `Seong Jeong-mo`) | 팀 확인 필요 |
+
+- 산출물 담당은 형상관리계획서의 **계획 기준**이며, 각 문서의 실제 작성·검토
+  참여 범위는 팀 확인이 필요하다.
+- 초기 설계 문서 커밋 3건은 작성자가 `EMR System Project`로 기록되어 있어 작성자를
+  특정할 수 없다(팀 확인 필요).
+
 ## 1. 프로젝트 소개
 
 합성(가짜) EMR 데이터를 기반으로 로컬 LLM(또는 결정적 Mock)이 환자가 이해하기
@@ -617,6 +691,31 @@ npm run build
 CDA 관련 127 passed는 매핑·직렬화·well-formedness·결정성 테스트 결과이며,
 **공식 XSD 검증 통과를 의미하지 않는다**(§12.1).
 
+### 검증 범위: 확인된 것과 확인되지 않은 것
+
+**실제로 확인한 것** (자동 테스트·로컬 검증 기준)
+
+- Backend 회귀 테스트(V1·V2 전체 pytest)
+- Frontend 회귀 테스트(Vitest)
+- Frontend 프로덕션 빌드
+- PostgreSQL migration(V2 head 적용, `alembic check` 모델 일치)
+- Patient Leak Sentinel: 격리된 AI 원문이 환자 API 응답에 나타나지 않음(V2 자동 테스트)
+- V2 보안 감사 6개 항목(Patient API·Patient UI 영향 없음, 보고서 상태 enum 불변 등): PASS
+
+**확인하지 않았거나 완료하지 않은 것**
+
+- 실제 의료진 대상 사용성 평가
+- 실제 환자 대상 이해도 평가
+- 의료진 업무시간 단축 효과
+- 공식 CDA XSD validation(§12.1)
+- 임상 안전성 인증
+- 실제 Ollama 모델 출력의 다양한 사례에 대한 일반화
+- Production Ready(운영 준비: 원문 보존·파기 정책, 저장 암호화, 알림 등 미완)
+
+일반 AI 생성 방식과 PulseWorks 안전 파이프라인의 합성 EMR 기반 처리 성능·안전성
+비교는 별도 benchmark로 진행 중이다(1차 측정 후 결과 검토 중). 검토가 끝나기 전에는
+이 README에 수치를 싣지 않는다.
+
 ## 22. Known Limitations
 
 - 기본 Narrative Provider는 `mock`이다. 실제 LLM 시연에는 Ollama와 `qwen3:8b`
@@ -626,8 +725,10 @@ CDA 관련 127 passed는 매핑·직렬화·well-formedness·결정성 테스트
   지정 규칙만 점검한다(§8.2).
 - 공식 CDA XSD 검증과 특정 국가/C-CDA Implementation Guide 준수는 확인되지
   않았다(§12.1).
-- Approval Checklist는 현재 Frontend 자기확인 방식이며, Backend 승인 API가 체크
-  여부를 따로 기록·강제하지 않는다.
+- Approval Checklist는 현재 Frontend 자기확인(self-attestation) 방식이며, Backend
+  승인 API가 체크 여부를 별도 필드로 기록·강제하지 않는다. 후속 개선 후보는
+  `review_attested_at`, `review_attested_by_user_id`, `review_attestation_version`
+  필드로 확인 사실을 서버에 남기는 것이다(아직 구현하지 않음).
 - 문장 단위 근거 인용, AI 초안과 의료진 최종본의 비교 화면은 없다.
 - 감사 로그 조회 화면(Audit Activity Viewer)은 없다.
 - NURSE·ADMIN_STAFF·SYSTEM_ADMIN 전용 업무 화면, 승인된 보고서의 정정·버전
@@ -696,3 +797,123 @@ docker compose down -v   # 사용하지 말 것 — 합성 데이터가 저장�
 ## 26. 라이선스 상태
 
 이 저장소의 라이선스는 아직 지정되지 않았습니다.
+
+---
+
+# AI Narrative Review Queue (V2 Preview)
+
+> **주의: V2는 Preview 기능이다.**
+>
+> - **main에는 merge되지 않았다.** `feature/v2-quarantine-foundation` 브랜치에만 존재한다.
+> - `NARRATIVE_QUARANTINE_ENABLED=false`가 **기본값**이다. 이 값이 false이면
+>   V1과 완전히 같게 동작한다. 격리 사유도 BLOCK으로 처리하고, 생성 시도 기록과
+>   V2 감사 로그를 남기지 않는다.
+> - 실제 의료기관 운영용이 아니다(§25 면책 동일 적용).
+
+## 개요
+
+V1은 LLM 설명문이 결정적 검증을 통과하지 못하면 모두 버렸다. V2 Preview는
+검증 결과를 **PASS / BLOCK / QUARANTINE** 세 가지로 나누는 구조를 도입하였다.
+
+| 판정 | 의미 | 처리 |
+|---|---|---|
+| **PASS** | 정상 생성. 모든 검증 통과 | 설명문을 ClinicalReport(DRAFT)에 반영한다. 이후 V1과 같이 의료진 검토·승인을 거친다 |
+| **BLOCK** | 명백한 오류. 수치·근거 불일치 등 할루시네이션 가능성 | 원문을 저장하지 않는다(폐기). flag가 켜져 있으면 해시와 사유 코드만 기록한다 |
+| **QUARANTINE** | 의사 검토 필요. 표현 문제만 있는 경우 | 원문을 보고서에 넣지 않고 **Review Queue에 격리 저장**한다 |
+
+- QUARANTINE은 **모든 사유가 표현 문제일 때만** 적용된다. 표현 문제는 금지 표현
+  감지(`banned_phrase_detected`)와 근거 태그 노출
+  (`evidence_tag_leaked_into_narrative`) 두 가지다.
+- 판정은 **fail-closed**다. 수치·근거 불일치가 하나라도 섞여 있거나, 분류표에
+  없는 새 사유가 나오면 BLOCK이다.
+- API 응답은 BLOCK과 QUARANTINE이 같다(502). 격리 원문은 응답에도 포함되지 않는다.
+
+## 아키텍처 (V2 흐름)
+
+```mermaid
+flowchart TD
+  S[EMR Snapshot] --> L[LLM]
+  L --> V[Validator]
+  V --> D{PASS / BLOCK / QUARANTINE}
+  D -- PASS --> R[ClinicalReport<br/>DRAFT, 의료진 검토·승인 필요]
+  D -- BLOCK --> X[Discard<br/>원문 저장 안 함]
+  D -- QUARANTINE --> Q[Review Queue<br/>격리 저장]
+  Q --> A{Accept / Reject / Hold}
+  A -. 연결 없음 .-> R
+```
+
+## 안전성
+
+- **Accept ≠ ClinicalReport 변경.** 채택해도 보고서 내용(`report.content`)과
+  상태는 바뀌지 않는다. 결정은 생성 시도 기록에만 저장된다.
+- **Accept ≠ 승인.** 보고서 승인(DRAFT → APPROVED)은 V1과 같이 진료 보고서
+  화면에서 의료진이 별도로 해야 한다. Accept는 "AI 제안을 참고 대상으로
+  채택한다"는 의사 표시일 뿐이다.
+- **Accept ≠ 환자 공개.** 환자는 여전히 APPROVED 보고서만 조회한다(§10). 격리
+  원문은 환자 API·환자 화면 어디에도 노출되지 않는다.
+- **AI 결과가 자동으로 EMR이 되는 경로는 없다.** 보고서 내용을 고치려면
+  의료진이 "진료 보고서 열기"로 이동해 직접 수정해야 한다.
+- 감사 로그(AuditLog)에는 **사유 코드와 상태 전이만** 기록한다. 원문과 의사가
+  입력한 사유·메모는 기록하지 않는다.
+- DB 제약(CHECK)으로 원문은 QUARANTINE 시도에만 저장할 수 있고, 검토 결정도
+  QUARANTINE 시도에만 가능하다.
+
+## Review Queue 기능
+
+메뉴: 의사 화면의 **"AI 검토함"** (`/doctor/review-queue`). **DOCTOR 전용**이며
+담당 환자의 격리 항목만 보인다.
+
+| 기능 | 설명 |
+|---|---|
+| **목록** | 담당 환자의 QUARANTINE 항목을 최신순으로 보여준다. 검토 상태로 거를 수 있고 페이지를 나눠 보여준다. 원문은 목록에 포함하지 않는다 |
+| **상세** | 격리 사유, 근거 정합성 등급, 읽기 전용 원문, 근거 요약을 보여준다. 원문 열람은 조회할 때마다 감사 로그(`VIEW_QUARANTINED_NARRATIVE`)에 남는다 |
+| **Accept (채택)** | AI 제안을 참고 대상으로 채택한다. 메모는 선택 입력이다. 최종 상태 |
+| **Reject (기각)** | AI 제안을 기각한다. 기각 사유는 필수 입력이다. 최종 상태 |
+| **Hold (보류)** | 추가 검토가 필요할 때 보류한다. 보류 사유는 필수 입력이다. 보류 후에도 채택하거나 기각할 수 있다 |
+
+```
+PENDING ──▶ ACCEPTED | REJECTED | ON_HOLD
+ON_HOLD ──▶ ACCEPTED | REJECTED
+ACCEPTED, REJECTED: 최종 상태(변경 불가)
+```
+
+- 결정 시 행 잠금(PostgreSQL `SELECT ... FOR UPDATE`)으로 동시 결정을 막는다.
+  이미 결정된 항목이나 허용되지 않는 전이는 409를 반환하고, 화면은 최신 상태로
+  다시 불러온다.
+- 결정은 감사 로그 `ACCEPT_/REJECT_/HOLD_QUARANTINED_NARRATIVE`로 기록된다.
+- 관련 API(모두 DOCTOR 전용): `GET /doctor/review-queue`,
+  `GET /doctor/review-queue/{id}`,
+  `POST /doctor/review-queue/{id}/accept|reject|hold`
+
+## 활성화 방법 (Preview 시연용)
+
+`backend/.env`에 다음을 추가하고 migration을 적용한다.
+
+```
+NARRATIVE_QUARANTINE_ENABLED=true
+```
+
+```powershell
+cd backend
+.\.venv\Scripts\python -m alembic upgrade head
+```
+
+V2 migration 3개는 `narrative_generation_attempts` 테이블과 검토 결정 컬럼을
+추가한다. flag를 false로 되돌리면 즉시 V1 동작으로 돌아간다.
+
+## 검증 결과
+
+| 구분 | 항목 | 결과 |
+|---|---|---|
+| **V1** (main `f5d3f98`) | Backend | 753 passed / 0 failed (2026-12-03, PostgreSQL 실행) |
+| | Frontend | 491 passed / 0 failed |
+| **V2 Preview** (`feature/v2-quarantine-foundation`) | Backend | 919 passed / 0 failed |
+| | Frontend | 535 passed / 0 failed |
+| | Build | PASS |
+| | PostgreSQL Migration (upgrade / downgrade) | PASS |
+| | Patient Leak Sentinel (격리 원문이 환자 API에 노출되지 않음) | PASS |
+
+2026-11-30 측정에서는 PostgreSQL을 띄우지 않은 채 실행해 V1 Backend가 752 passed /
+1 failed(`tests/test_db_connection.py`, 실제 DB 연결 테스트)였다. 2026-12-03에
+PostgreSQL을 띄운 상태로 다시 실행해 753 passed / 0 failed를 확인했다. V2 Preview
+결과도 PostgreSQL을 띄운 상태에서 실행했다.
