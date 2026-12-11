@@ -377,7 +377,7 @@ describe("ClinicalReportPreviewPage", () => {
     await screen.findByText("진료참고 보고서");
     expect(screen.queryByRole("button", { name: "설명문 초안 생성" })).not.toBeInTheDocument();
     // DRAFT에서는 narrative가 편집 가능한 textarea에 표시된다(Task 17).
-    expect(screen.getByDisplayValue("이미 생성된 설명문입니다.")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("이미 생성된 설명문입니다.")).toBeInTheDocument();
   });
 
   it("disables the button while generating, prevents duplicate clicks, updates in place, and shows success on generation", async () => {
