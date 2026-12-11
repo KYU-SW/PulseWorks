@@ -199,18 +199,19 @@ it("sends a PATCH with exactly the given fields", async () => {
   expect(report.content.narrative).toBe("수정된 설명");
 });
 
-// approveClinicalReport(): 올바른 POST URL
-it("posts to /reports/{report_id}/approve", async () => {
+// approveClinicalReport(): 올바른 POST URL과 검토 확인 값
+it("posts the review confirmation to /reports/{report_id}/approve", async () => {
   setStoredToken(makeFakeJwt("DOCTOR"));
   const approved = { ...SAMPLE_REPORT, status: "APPROVED" };
   const fetchMock = mockFetchOnce(200, approved);
   vi.stubGlobal("fetch", fetchMock);
 
-  const report = await approveClinicalReport(1);
+  const report = await approveClinicalReport(1, true);
 
   const [url, options] = fetchMock.mock.calls[0];
   expect(String(url)).toContain("/reports/1/approve");
   expect(options.method).toBe("POST");
+  expect(JSON.parse(options.body)).toEqual({ review_confirmed: true });
   expect(report.status).toBe("APPROVED");
 });
 

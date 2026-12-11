@@ -72,7 +72,7 @@ def _edit_narrative(token: str, report_id: int, narrative: str) -> None:
 def _approved_report(db_session, token: str, patient_id: int) -> dict:
     created = _create_report(token, patient_id, _first_encounter_id(db_session, patient_id))
     _edit_narrative(token, created["id"], "의료진이 검토한 설명문")
-    client.post(f"/reports/{created['id']}/approve", headers=_auth_header(token))
+    client.post(f"/reports/{created['id']}/approve", json={"review_confirmed": True}, headers=_auth_header(token))
     return created
 
 
@@ -215,7 +215,7 @@ def test_timeline_never_exposes_report_narrative_or_content(db_session, override
     token = _login(ENDOCRINE_DOCTOR_EMAIL)
     created = _create_report(token, patient.id, _first_encounter_id(db_session, patient.id))
     _edit_narrative(token, created["id"], "이 문장은 타임라인에 절대 노출되면 안 된다.")
-    client.post(f"/reports/{created['id']}/approve", headers=_auth_header(token))
+    client.post(f"/reports/{created['id']}/approve", json={"review_confirmed": True}, headers=_auth_header(token))
 
     timeline = _timeline(patient.id, token)
 

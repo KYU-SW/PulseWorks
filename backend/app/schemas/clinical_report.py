@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from app.models.enums import ClinicalReportScopeType, ClinicalReportType
 
@@ -245,6 +245,24 @@ class ClinicalReportPatch(BaseModel):
                 "narrative, handoff_note, patient_guidance 중 최소 하나는 포함해야 합니다."
             )
         return self
+
+
+class ClinicalReportApprove(BaseModel):
+    """승인 요청. 의료진이 보고서 내용과 근거 데이터를 직접 확인했다는
+    자기확인(review_confirmed=true)이 없으면 422로 거부한다. 실제로
+    읽었는지를 증명하는 값은 아니다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Literal[True]는 1 == True라서 숫자 1도 통과시키므로 StrictBool을 쓴다.
+    review_confirmed: StrictBool
+
+    @field_validator("review_confirmed")
+    @classmethod
+    def _must_be_confirmed(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("보고서 내용과 근거 데이터를 확인해야 승인할 수 있습니다.")
+        return value
 
 
 class ClinicalReportListItem(BaseModel):

@@ -69,7 +69,7 @@ def _generate_narrative(report_id: int, token: str) -> dict:
 
 
 def _approve(report_id: int, token: str) -> dict:
-    return client.post(f"/reports/{report_id}/approve", headers=_auth_header(token)).json()
+    return client.post(f"/reports/{report_id}/approve", json={"review_confirmed": True}, headers=_auth_header(token)).json()
 
 
 def _reject(report_id: int, token: str) -> dict:

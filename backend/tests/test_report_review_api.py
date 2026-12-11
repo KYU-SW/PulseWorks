@@ -89,7 +89,11 @@ def _patch(report_id: int, token: str, body: dict):
 
 
 def _approve(report_id: int, token: str):
-    return client.post(f"/reports/{report_id}/approve", headers=_auth_header(token))
+    return client.post(
+        f"/reports/{report_id}/approve",
+        json={"review_confirmed": True},
+        headers=_auth_header(token),
+    )
 
 
 def _reject(report_id: int, token: str):
@@ -634,6 +638,39 @@ def test_approve_rejected_report_returns_409(db_session, override_get_db):
     assert response.status_code == 409
 
 
+@pytest.mark.parametrize(
+    "request_kwargs",
+    [
+        {},  # 본문 없음
+        {"json": {}},
+        {"json": {"review_confirmed": False}},
+        {"json": {"review_confirmed": None}},
+        {"json": {"review_confirmed": 1}},
+        {"json": {"review_confirmed": "true"}},
+        {"json": {"review_confirmed": True, "extra": "x"}},
+    ],
+)
+def test_approve_without_review_confirmation_is_rejected_and_changes_nothing(
+    db_session, override_get_db, request_kwargs
+):
+    seed(db_session)
+    patient = _endo_patient(db_session)
+    token = _login(ENDOCRINE_DOCTOR_EMAIL)
+    encounter_id = _first_encounter_id(db_session, patient.id)
+    created = _report_with_narrative(db_session, token, patient.id, encounter_id)
+
+    response = client.post(
+        f"/reports/{created['id']}/approve", headers=_auth_header(token), **request_kwargs
+    )
+
+    assert response.status_code == 422
+    db_session.expire_all()
+    report = db_session.get(ClinicalReport, created["id"])
+    assert report.status == ClinicalReportStatus.DRAFT
+    assert report.reviewed_at is None
+    assert db_session.query(AuditLog).filter_by(action="APPROVE_REPORT").count() == 0
+
+
 def test_approve_writes_audit_log(db_session, override_get_db):
     seed(db_session)
     patient = _endo_patient(db_session)
@@ -648,7 +685,7 @@ def test_approve_writes_audit_log(db_session, override_get_db):
         actor_user_id=doctor.id, action="APPROVE_REPORT"
     ).first()
     assert log is not None
-    assert log.reason == "clinical_report_approved"
+    assert log.reason == "clinical_report_approved_with_review_confirmation"
     assert log.resource_id == str(created["id"])
 
 
@@ -671,7 +708,7 @@ def test_approve_missing_token_is_unauthorized(db_session, override_get_db):
     encounter_id = _first_encounter_id(db_session, patient.id)
     created = _report_with_narrative(db_session, token, patient.id, encounter_id)
 
-    response = client.post(f"/reports/{created['id']}/approve")
+    response = client.post(f"/reports/{created['id']}/approve", json={"review_confirmed": True})
     assert response.status_code in (401, 422)
 
 

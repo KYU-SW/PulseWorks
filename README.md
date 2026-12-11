@@ -146,7 +146,8 @@ NURSE·ADMIN_STAFF·SYSTEM_ADMIN 역할은 로그인 자체는 지원하지만, 
    출처(`narrative_source`)와 의료진 수정 여부(`narrative_edited_by_clinician`)를
    기록한다.
 7. **Approval Checklist**: "보고서 내용과 근거 데이터를 직접 확인했습니다"를
-   체크해야 최종 승인 버튼이 활성화된다(현재 Frontend 자기확인 방식, §22).
+   체크해야 최종 승인 버튼이 활성화된다(Backend 승인 API도 확인 값이
+   없으면 422로 거부하고, 확인 사실을 AuditLog에 남긴다, §22).
 8. **APPROVED-only 공개**: 의료진이 승인한 보고서만 환자에게 공개된다(§10).
 9. **CDA Structured Entry 분리**: CDA XML의 구조화 entry는 LLM 출력이나 LLM의
    자기보고(`evidence_tags`, `mentioned_*`)가 아니라, Backend가 구조화된
@@ -626,8 +627,8 @@ CDA 관련 127 passed는 매핑·직렬화·well-formedness·결정성 테스트
   지정 규칙만 점검한다(§8.2).
 - 공식 CDA XSD 검증과 특정 국가/C-CDA Implementation Guide 준수는 확인되지
   않았다(§12.1).
-- Approval Checklist는 현재 Frontend 자기확인 방식이며, Backend 승인 API가 체크
-  여부를 따로 기록·강제하지 않는다.
+- Approval Checklist는 의료진의 자기확인이다. Backend가 확인 값을 강제·기록하지만,
+  근거를 실제로 읽었는지까지 증명하지는 못한다.
 - 문장 단위 근거 인용, AI 초안과 의료진 최종본의 비교 화면은 없다.
 - 감사 로그 조회 화면(Audit Activity Viewer)은 없다.
 - NURSE·ADMIN_STAFF·SYSTEM_ADMIN 전용 업무 화면, 승인된 보고서의 정정·버전

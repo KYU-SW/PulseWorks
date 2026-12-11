@@ -18,6 +18,7 @@ from app.models import (
     User,
 )
 from app.schemas.clinical_report import (
+    ClinicalReportApprove,
     ClinicalReportCreate,
     ClinicalReportListItem,
     ClinicalReportListOut,
@@ -515,6 +516,7 @@ def patch_clinical_report(
 @reports_router.post("/{report_id}/approve", response_model=ClinicalReportOut)
 def approve_clinical_report(
     report_id: int,
+    _confirmation: ClinicalReportApprove,
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(Role.DOCTOR)),
 ):
@@ -524,6 +526,9 @@ def approve_clinical_report(
 
     DOCTOR_REFERENCE 보고서는 narrative가 비어 있으면(None 또는 공백만)
     승인할 수 없다 — Mock 설명문을 먼저 작성/생성해야 한다.
+
+    요청 본문에 review_confirmed=true가 없으면 422이며, 승인 감사
+    로그의 reason에 검토 확인 사실이 남는다.
 
     승인은 last_modified_by_user_id/last_modified_at을 건드리지 않는다
     — 그 컬럼은 서술형 필드 수정 시각만 의미하며, 검토 시각(reviewed_at)과
@@ -553,7 +558,7 @@ def approve_clinical_report(
             action="APPROVE_REPORT",
             resource_type="ClinicalReport",
             resource_id=str(report.id),
-            reason="clinical_report_approved",
+            reason="clinical_report_approved_with_review_confirmation",
             patient_id=report.patient_id,
         )
         db.commit()

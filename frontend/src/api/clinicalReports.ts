@@ -257,8 +257,13 @@ export function patchClinicalReport(
   return apiPatch<ClinicalReportOut>(`/reports/${reportId}`, request);
 }
 
-export function approveClinicalReport(reportId: string | number): Promise<ClinicalReportOut> {
-  return apiPost<ClinicalReportOut>(`/reports/${reportId}/approve`, {});
+export function approveClinicalReport(
+  reportId: string | number,
+  reviewConfirmed: true
+): Promise<ClinicalReportOut> {
+  return apiPost<ClinicalReportOut>(`/reports/${reportId}/approve`, {
+    review_confirmed: reviewConfirmed,
+  });
 }
 
 export function rejectClinicalReport(reportId: string | number): Promise<ClinicalReportOut> {

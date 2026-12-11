@@ -152,8 +152,8 @@ export default function ClinicalReportPreviewPage() {
   const [isApproving, setIsApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   // UX-1E: 자동 임상 검증이 아니라 "의료진이 보고서 내용과 근거 데이터를
-  // 직접 확인했다"는 self-attestation이다. Backend approve API payload에는
-  // 넣지 않는다(Frontend confirmation guard일 뿐) - 승인 확인 단계를
+  // 직접 확인했다"는 self-attestation이다. 승인 요청의 review_confirmed로
+  // 전송되며 Backend도 이 값이 없으면 422로 거부한다 - 승인 확인 단계를
   // 열 때마다/취소·성공·실패 시마다 false로 되돌린다.
   const [hasReviewedReport, setHasReviewedReport] = useState(false);
 
@@ -318,7 +318,7 @@ export default function ClinicalReportPreviewPage() {
     setApproveError(null);
     setIsApproving(true);
     try {
-      const updated = await approveClinicalReport(report.id);
+      const updated = await approveClinicalReport(report.id, hasReviewedReport);
       setReport(updated);
       setApproveStep("idle");
       setHasReviewedReport(false);
